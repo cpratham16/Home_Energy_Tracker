@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Home Energy Tracker telemetry v1 REST payload",
+  "$ref": "#/$defs/restPayload",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "eventId", "measuredAt", "powerW", "energyWhTotal"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "eventId": { "$ref": "#/$defs/uuid" },
+        "deviceKey": { "$ref": "#/$defs/uuid" },
+        "measuredAt": { "type": "string", "format": "date-time", "pattern": "Z$" },
+        "powerW": { "type": "number", "minimum": 0 },
+        "energyWhTotal": { "type": "number", "minimum": 0 },
+        "voltageV": { "type": "number", "minimum": 0 },
+        "currentA": { "type": "number", "minimum": 0 },
+        "frequencyHz": { "type": "number", "exclusiveMinimum": 0 },
+        "powerFactor": { "type": "number", "minimum": 0, "maximum": 1 },
+        "rssiDbm": { "type": "integer" },
+        "firmwareVersion": { "type": "string", "minLength": 1, "maxLength": 128 }
+      }
+    },
+    "restPayload": {
+      "allOf": [
+        { "$ref": "#/$defs/measurement" },
+        { "required": ["deviceKey"] }
+      ]
+    },
+    "mqttPayload": {
+      "allOf": [
+        { "$ref": "#/$defs/measurement" },
+        { "not": { "required": ["deviceKey"] } }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "schemaVersion": 1,
+      "eventId": "a5c39d80-41a2-4c1b-b828-8bf0a0f73901",
+      "deviceKey": "da53f1a5-f649-4b9b-bd91-9f342cb6a2c3",
+      "measuredAt": "2026-12-09T10:30:00Z",
+      "powerW": 430.2,
+      "energyWhTotal": 12540.75,
+      "voltageV": 231.4,
+      "currentA": 2.15,
+      "frequencyHz": 50,
+      "powerFactor": 0.87
+    }
+  ]
+}

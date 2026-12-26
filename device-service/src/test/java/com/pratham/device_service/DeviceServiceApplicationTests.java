@@ -9,9 +9,18 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mysql.MySQLContainer;
+
+@Testcontainers
 @Slf4j
 @SpringBootTest
 class DeviceServiceApplicationTests {
+    @Container
+    @ServiceConnection
+    static final MySQLContainer mysql = new MySQLContainer("mysql:8.4");
 
     public static final int NUMBER_OF_DEVICES = 200;
     public static final int USERS = 10;

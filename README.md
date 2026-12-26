@@ -2,6 +2,8 @@
 
 ## Local setup and household API
 
+Start User before Device on a new database. See [Phase 1A API and verification](docs/PHASE_1A_API.md) for the role matrix, registration payloads and isolated Keycloak checks.
+
 For a fresh checkout, copy `.env.example` to `.env` in the repository root and replace all placeholders. Keep KC_MYSQL_PASSWORD and KC_DB_PASSWORD identical. Existing volumes require their original credentials. Run installed Maven from each module with Java 21 or a compatible compiler. Wrapper metadata is missing in this copy.
 
 Configure the local Keycloak realm `het-security-realm` and the `het-api` audience. Use a bearer token to POST `{"name":"My home"}` to `/api/v1/households`. GET the same path to list your memberships or append `/{id}` to read one home. Other households return 404. Run `mvn verify` in user-service with Docker running for HTTP tests against isolated MySQL using a test JWT decoder.
@@ -261,5 +263,3 @@ Step-by-step build and concepts for this style of system:
 ---
 
 *Home Energy Tracker — a portfolio-grade Spring microservices example for learning production-style patterns without oversimplifying the moving parts.*
-
-

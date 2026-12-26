@@ -2,6 +2,7 @@ package com.pratham.api_gateway.route;
 
 import org.springframework.cloud.gateway.server.mvc.filter.CircuitBreakerFilterFunctions;
 import org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -20,10 +21,14 @@ import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFuncti
 public class DeviceServiceRoutes {
 
     @Bean
-    public RouterFunction<ServerResponse> deviceRoute() {
+    public RouterFunction<ServerResponse> deviceRoute(@Value("${device.service.url:http://localhost:8081}") String url) {
         return route("device-service")
-                .route(RequestPredicates.path("/api/v1/device/**"), http())
-                .before(uri("http://localhost:8081"))
+                .route(RequestPredicates.path("/api/v1/device/**")
+                        .or(RequestPredicates.path("/api/v1/households/{id}/rooms"))
+                        .or(RequestPredicates.path("/api/v1/households/{id}/devices"))
+                        .or(RequestPredicates.path("/api/v1/rooms/**"))
+                        .or(RequestPredicates.path("/api/v1/devices/**")), http())
+                .before(uri(url))
                 .filter(CircuitBreakerFilterFunctions.circuitBreaker(
                         "deviceServiceCircuitBreaker",
                         URI.create("forward:/fallbackRoute")))
@@ -40,11 +45,11 @@ public class DeviceServiceRoutes {
     }
 
     @Bean
-    public RouterFunction<ServerResponse> deviceServiceApiDocs() {
+    public RouterFunction<ServerResponse> deviceServiceApiDocs(@Value("${device.service.url:http://localhost:8081}") String url) {
         return GatewayRouterFunctions.route("device-service-api-docs")
                 .route(RequestPredicates.path("/docs/device-service/v3/api-docs"),
                         http())
-                .before(uri("http://localhost:8081"))
+                .before(uri(url))
                 .filter(setPath("/v3/api-docs"))
                 .build();
     }

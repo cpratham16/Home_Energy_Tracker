@@ -2,6 +2,7 @@ package com.pratham.api_gateway.route;
 
 import org.springframework.cloud.gateway.server.mvc.filter.CircuitBreakerFilterFunctions;
 import org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -20,12 +21,13 @@ import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFuncti
 public class UserServiceRoutes {
 
     @Bean
-    public RouterFunction<ServerResponse> userRoute() {
+    public RouterFunction<ServerResponse> userRoute(@Value("${user.service.url:http://localhost:8080}") String url) {
         return route("user-service")
                 .route(RequestPredicates.path("/api/v1/user/**")
                         .or(RequestPredicates.path("/api/v1/households"))
-                        .or(RequestPredicates.path("/api/v1/households/{id}")), http())
-                .before(uri("http://localhost:8080"))
+                        .or(RequestPredicates.path("/api/v1/households/{id}"))
+                        .or(RequestPredicates.path("/api/v1/households/{id}/members/**")), http())
+                .before(uri(url))
                 .filter(CircuitBreakerFilterFunctions.circuitBreaker(
                         "userServiceCircuitBreaker",
                         URI.create("forward:/fallbackRoute")
@@ -43,13 +45,12 @@ public class UserServiceRoutes {
     }
 
     @Bean
-    public RouterFunction<ServerResponse> userServiceApiDocs() {
+    public RouterFunction<ServerResponse> userServiceApiDocs(@Value("${user.service.url:http://localhost:8080}") String url) {
         return GatewayRouterFunctions.route("user-service-api-docs")
                 .route(RequestPredicates.path("/docs/user-service/v3/api-docs"),
                         http())
-                .before(uri("http://localhost:8080"))
+                .before(uri(url))
                 .filter(setPath("/v3/api-docs"))
                 .build();
     }
 }
-

@@ -18,6 +18,7 @@ public class IngestionController {
         this.ingestionService = ingestionService;
     }
 
+    @Deprecated
     @PostMapping
     @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
     public void ingestData(@RequestBody EnergyUsageDto usageDto) {

@@ -1,0 +1,8 @@
+[
+  {"id":"TEST","version":"synthetic-v1","source":"Synthetic demonstration only","active":true,
+   "validFrom":"2000-01-01","validUntil":"2100-01-01","mode":"PROGRESSIVE_BLOCKS","rounding":"HALF_UP",
+   "fixedPerKw":100,"bands":[{"through":100,"rate":3},{"through":300,"rate":5},{"through":null,"rate":7}],
+   "adjustment":0,"rebate":0},
+  {"id":"UP-LMV1","version":"candidate","source":"Unverified UP domestic schedule","active":false,
+   "validFrom":null,"validUntil":null,"mode":null,"rounding":null,"fixedPerKw":null,"bands":[],"adjustment":null,"rebate":null}
+]

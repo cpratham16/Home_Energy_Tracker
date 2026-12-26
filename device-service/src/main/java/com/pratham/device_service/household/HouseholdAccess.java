@@ -14,7 +14,7 @@ import static org.springframework.http.HttpStatus.*;
 @Component
 class HouseholdAccess {
     private final RestClient users;
-    private record Membership(String id, String role) {}
+    record Membership(String id, String role, Integer billingCycleDay) {}
 
     HouseholdAccess(@Value("${household.service.url}") String url) {
         var factory = new SimpleClientHttpRequestFactory();
@@ -24,7 +24,7 @@ class HouseholdAccess {
     }
 
     // Recheck membership on every request so revocation takes effect with an existing token.
-    void check(Jwt jwt, String home, boolean write) {
+    Membership check(Jwt jwt, String home, boolean write) {
         Membership result;
         try {
             result = users.get().uri("/api/v1/households/{id}", home)
@@ -48,5 +48,6 @@ class HouseholdAccess {
             }
             default -> throw new ResponseStatusException(FORBIDDEN);
         }
+        return result;
     }
 }

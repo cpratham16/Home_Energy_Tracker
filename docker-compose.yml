@@ -101,15 +101,21 @@ services:
   influxdb:
     image: influxdb:2.7
     container_name: influxdb
+    healthcheck:
+      test: ["CMD", "influx", "ping", "--host", "http://127.0.0.1:8086"]
+      start_period: 15s
+      interval: 5s
+      timeout: 3s
+      retries: 15
     ports:
-      - "8072:8086"
+      - "127.0.0.1:8072:8086"
     environment:
       - DOCKER_INFLUXDB_INIT_MODE=setup
       - DOCKER_INFLUXDB_INIT_USERNAME=admin
       - DOCKER_INFLUXDB_INIT_PASSWORD=${INFLUX_PASSWORD}
-      - DOCKER_INFLUXDB_INIT_ORG=pratham
-      - DOCKER_INFLUXDB_INIT_BUCKET=usage-bucket
-      - DOCKER_INFLUXDB_INIT_RETENTION=1w
+      - DOCKER_INFLUXDB_INIT_ORG=${INFLUX_ORG:-pratham}
+      - DOCKER_INFLUXDB_INIT_BUCKET=${INFLUX_BUCKET:-usage-bucket}
+      - DOCKER_INFLUXDB_INIT_RETENTION=90d
       - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=${INFLUX_TOKEN}
     volumes:
       - ./influxdb_data:/var/lib/influxdb2

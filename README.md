@@ -8,7 +8,7 @@ For a fresh checkout, copy `.env.example` to `.env` in the repository root and r
 
 Configure the local Keycloak realm `het-security-realm` and the `het-api` audience. Use a bearer token to POST `{"name":"My home"}` to `/api/v1/households`. GET the same path to list your memberships or append `/{id}` to read one home. Other households return 404. Run `mvn verify` in user-service with Docker running for HTTP tests against isolated MySQL using a test JWT decoder.
 
-The legacy simulator defaults to disabled. The [v1 telemetry API](docs/TELEMETRY_CONTRACT_V1.md) is planned.
+The legacy simulator defaults to disabled. See the [Phase 1B workflow](docs/PHASE_1B_API.md) for authenticated telemetry, usage, demonstration tariffs, and alerts.
 
 
 [![Java](https://img.shields.io/badge/Java-21-orange.svg)](https://openjdk.org/)

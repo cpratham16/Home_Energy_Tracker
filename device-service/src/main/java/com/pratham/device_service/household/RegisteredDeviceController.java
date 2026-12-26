@@ -127,6 +127,16 @@ public class RegisteredDeviceController {
                 .params(home.toString(), room, room).query(this::map).list();
     }
 
+    record Target(Device device, Integer billingCycleDay) {}
+
+    @GetMapping("/devices/telemetry-target/{key}")
+    public Target resolve(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID key) {
+        Device device = db.sql(SELECT + " WHERE d.device_key=? AND d.active").param(key.toString())
+                .query(this::map).optional().orElseThrow(() -> new ResponseStatusException(NOT_FOUND));
+        var membership = access.check(jwt, device.householdId(), true);
+        return new Target(device, membership.billingCycleDay());
+    }
+
     @GetMapping("/devices/{id}")
     public Device get(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
         return authorize(jwt, id, false);

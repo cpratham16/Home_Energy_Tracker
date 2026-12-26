@@ -27,7 +27,8 @@ public class DeviceServiceRoutes {
                         .or(RequestPredicates.path("/api/v1/households/{id}/rooms"))
                         .or(RequestPredicates.path("/api/v1/households/{id}/devices"))
                         .or(RequestPredicates.path("/api/v1/rooms/**"))
-                        .or(RequestPredicates.path("/api/v1/devices/**")), http())
+                        .or(RequestPredicates.path("/api/v1/devices/{id}"))
+                        .or(RequestPredicates.path("/api/v1/devices/{id}/status")), http())
                 .before(uri(url))
                 .filter(CircuitBreakerFilterFunctions.circuitBreaker(
                         "deviceServiceCircuitBreaker",

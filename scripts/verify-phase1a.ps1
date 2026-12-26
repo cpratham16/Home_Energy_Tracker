@@ -1,5 +1,6 @@
 #requires -Version 7.2
-# Run in a fresh pwsh process after packaging User, Device and Gateway.
+# Run in a fresh pwsh process after packaging the modules.
+param([switch]$Energy)
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $work = Join-Path ([IO.Path]::GetTempPath()) ('het-check-' + [guid]::NewGuid().ToString('N'))
@@ -53,6 +54,39 @@ try {
     if ($LASTEXITCODE) { throw 'Cannot start MySQL' }
     $containers += $db
     $dbPort = (docker port $db 3306/tcp).Split(':')[-1]
+    if ($Energy) {
+        $kafkaPort = Get-LocalPort
+        $env:SPRING_KAFKA_BOOTSTRAPSERVERS = "127.0.0.1:$kafkaPort"
+        $broker = docker run --rm -d -p "127.0.0.1:${kafkaPort}:9092" `
+            -e KAFKA_NODE_ID=1 -e KAFKA_PROCESS_ROLES=broker,controller `
+            -e KAFKA_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093 `
+            -e "KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://127.0.0.1:$kafkaPort" `
+            -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9093 `
+            -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 -e KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0 `
+            -e "KAFKA_HEAP_OPTS=-Xmx256m -Xms128m" apache/kafka:3.9.1
+        if ($LASTEXITCODE) { throw 'Cannot start Kafka' }
+        $containers += $broker
+        $env:INFLUX_TOKEN = [guid]::NewGuid().ToString('N')
+        $env:DOCKER_INFLUXDB_INIT_ADMIN_TOKEN = $env:INFLUX_TOKEN
+        $env:DOCKER_INFLUXDB_INIT_PASSWORD = [guid]::NewGuid().ToString('N')
+        # Keep the same loopback port when the outage test restarts this container.
+        $influxPort = Get-LocalPort
+        $influx = docker run -d -p "127.0.0.1:${influxPort}:8086" -e DOCKER_INFLUXDB_INIT_ADMIN_TOKEN `
+            -e DOCKER_INFLUXDB_INIT_PASSWORD -e DOCKER_INFLUXDB_INIT_USERNAME=admin `
+            -e DOCKER_INFLUXDB_INIT_MODE=setup -e DOCKER_INFLUXDB_INIT_ORG=pratham `
+            -e DOCKER_INFLUXDB_INIT_BUCKET=usage-bucket influxdb:2.7
+        if ($LASTEXITCODE) { throw 'Cannot start InfluxDB' }
+        $containers += $influx
+        $env:INFLUX_URL = "http://127.0.0.1:$((docker port $influx 8086/tcp).Split(':')[-1])"
+        $mail = docker run --rm -d -p 127.0.0.1::1025 -p 127.0.0.1::8025 axllent/mailpit:latest
+        if ($LASTEXITCODE) { throw 'Cannot start Mailpit' }
+        $containers += $mail
+        $env:SPRING_MAIL_PORT = (docker port $mail 1025/tcp).Split(':')[-1]
+        $env:SPRING_MAIL_HOST = '127.0.0.1'
+        $mailUrl = "http://127.0.0.1:$((docker port $mail 8025/tcp).Split(':')[-1])/api/v1/messages"
+    } else {
+        $env:SPRING_KAFKA_LISTENER_AUTOSTARTUP='false'
+    }
     $realmFile = Join-Path $work 'check-realm.json'
     $clients = foreach ($name in 'owner','admin','viewer','member','other','wrongAudience') {
         $audience = if ($name -eq 'wrongAudience') { 'another-api' } else { 'het-api' }
@@ -95,12 +129,31 @@ try {
     $d = Get-LocalPort
     $devices = "http://127.0.0.1:$d"
     Start-Module 'device-service' $d @($jdbc,"--household.service.url=$users")
+    if ($Energy) {
+        Wait-Ready "$env:INFLUX_URL/health"
+        $env:HOUSEHOLD_SERVICE_URL = $users
+        $env:REGISTRY_SERVICE_URL = $devices
+        $i = Get-LocalPort
+        $env:INGESTION_SERVICE_URL = "http://127.0.0.1:$i"
+        Start-Module 'ingestion-service' $i @()
+        $a = Get-LocalPort
+        $env:ALERT_SERVICE_URL = "http://127.0.0.1:$a"
+        Start-Module 'alert-service' $a @($jdbc)
+        $usagePort = Get-LocalPort
+        $env:USAGE_SERVICE_URL = "http://127.0.0.1:$usagePort"
+        Start-Module 'usage-service' $usagePort @($jdbc)
+    }
     $g = Get-LocalPort
     $gateway = "http://127.0.0.1:$g"
     Start-Module 'api-gateway' $g @("--user.service.url=$users","--device.service.url=$devices")
     Wait-Ready "$devices/actuator/health" 'device-service'
     Wait-Ready "$gateway/actuator/health" 'api-gateway'
 
+    if ($Energy) {
+        Wait-Ready "$env:INGESTION_SERVICE_URL/actuator/health" 'ingestion-service'
+        Wait-Ready "$env:USAGE_SERVICE_URL/actuator/health" 'usage-service'
+        Wait-Ready "$env:ALERT_SERVICE_URL/actuator/health" 'alert-service'
+    }
     Test-Endpoint '' GET households 401
     Test-Endpoint wrongAudience GET households 401
     Test-Endpoint wrongAudience GET households 401 $null $users
@@ -166,10 +219,12 @@ try {
     Test-Endpoint viewer GET $h 404
     $null = Test-Endpoint owner POST "$h/members" 201 @{subjectId=$subjects.viewer;role='MEMBER'}
     $null = Test-Endpoint viewer GET $item 200
+    if ($Energy) { . "$PSScriptRoot/energy-checks.ps1" }
     Test-Endpoint admin DELETE $item 204
     if ((Test-Endpoint owner GET "$item/status" 200).status -ne 'OFFLINE') { throw 'Deactivation failed' }
     if (@(Test-Endpoint owner GET "$h/devices" 200).Count -ne 0) { throw 'Inactive device shown' }
     Test-Endpoint owner PATCH $item 409 @{name='Inactive'}
+    if ($Energy) { Test-Endpoint owner POST telemetry 404 $first }
     Write-Host "PASS $script:checks HTTP checks"
 } finally {
     foreach ($process in $children.Values) {

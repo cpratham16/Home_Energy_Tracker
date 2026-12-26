@@ -16,7 +16,7 @@ import org.testcontainers.mysql.MySQLContainer;
 
 @Testcontainers
 @Slf4j
-@SpringBootTest
+@SpringBootTest(properties = "spring.kafka.listener.auto-startup=false")
 class DeviceServiceApplicationTests {
     @Container
     @ServiceConnection

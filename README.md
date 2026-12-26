@@ -1,5 +1,9 @@
 # Home Energy Tracker
 
+## Dashboard
+
+The [Phase 3 dashboard](docs/DASHBOARD.md) is packaged inside the API gateway. Install Node.js and npm alongside Maven. Open [Home Energy](http://localhost:9000/dashboard/) after configuring Keycloak. The isolated dashboard test includes the REST and MQTT checks.
+
 ## Local setup and household API
 
 Start User before Device on a new database. See [Phase 1A API and verification](docs/PHASE_1A_API.md) for the role matrix, registration payloads and isolated Keycloak checks.

@@ -80,7 +80,41 @@
 	</dependencyManagement>
 
 	<build>
+		<resources>
+			<resource><directory>src/main/resources</directory></resource>
+			<resource>
+				<directory>target/dashboard</directory>
+				<targetPath>static/dashboard</targetPath>
+			</resource>
+		</resources>
 		<plugins>
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>exec-maven-plugin</artifactId>
+				<version>3.5.0</version>
+				<configuration>
+					<workingDirectory>src/dashboard</workingDirectory>
+					<executable>npm</executable>
+				</configuration>
+				<executions>
+					<execution>
+						<id>dashboard-dependencies</id>
+						<phase>generate-resources</phase>
+						<goals><goal>exec</goal></goals>
+						<configuration><arguments>
+							<argument>ci</argument><argument>--no-audit</argument><argument>--no-fund</argument>
+						</arguments></configuration>
+					</execution>
+					<execution>
+						<id>dashboard-build</id>
+						<phase>generate-resources</phase>
+						<goals><goal>exec</goal></goals>
+						<configuration><arguments>
+							<argument>run</argument><argument>build</argument>
+						</arguments></configuration>
+					</execution>
+				</executions>
+			</plugin>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>

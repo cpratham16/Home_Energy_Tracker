@@ -21,6 +21,8 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.ignoringRequestMatchers("/api/v1/**"))
                 .authorizeHttpRequests(authorizeRequests ->
                 authorizeRequests
+                        .requestMatchers("/", "/dashboard", "/dashboard/**").permitAll()
+                        .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ASYNC).permitAll()
                         .requestMatchers(excludedUrls).permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth ->

@@ -82,6 +82,7 @@ $availability = docker exec $broker /opt/kafka/bin/kafka-console-consumer.sh --b
 $transitions = @($availability | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object deviceKey -eq $mqttKey | ForEach-Object { $_.online })
 if (($transitions -join ',') -ne 'True,False,True,False') { throw "Availability mismatch $transitions" }
 Write-Host 'Verified Kafka availability sequence online, Last Will offline, online, graceful offline.'
+if ($Dashboard) { . "$PSScriptRoot/dashboard-checks.ps1" }
 Test-Endpoint owner DELETE $mqttItem 204
 $mqttDenied = docker run --rm @simArgs --count 1
 if ($LASTEXITCODE -or ($mqttDenied -join ' ') -notmatch 'id=([0-9a-f-]+) power=') { throw 'Deactivated device test publish failed' }

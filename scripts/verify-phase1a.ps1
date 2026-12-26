@@ -1,6 +1,7 @@
 #requires -Version 7.2
 # Run in a fresh pwsh process after packaging the modules.
-param([switch]$Energy, [switch]$Mqtt)
+param([switch]$Energy, [switch]$Mqtt, [switch]$Dashboard)
+if ($Dashboard) { $Mqtt = $true }
 if ($Mqtt) { $Energy = $true }
 $env:MQTT_ENABLED = 'false'
 $ErrorActionPreference = 'Stop'
@@ -97,7 +98,24 @@ try {
           protocolMappers=@(@{name='api';protocol='openid-connect';protocolMapper='oidc-audience-mapper'
               config=@{'included.custom.audience'=$audience;'access.token.claim'='true'}})}
     }
-    @{realm='het-check';enabled=$true;clients=$clients} | ConvertTo-Json -Depth 9 | Set-Content $realmFile
+    $g = Get-LocalPort
+    $gateway = "http://127.0.0.1:$g"
+    $realm = @{realm='het-check';enabled=$true;clients=$clients}
+    if ($Dashboard) {
+        $resident = [guid]::NewGuid().ToString()
+        $dashboardPassword = [guid]::NewGuid().ToString('N')
+        $realm.accessTokenLifespan = 900
+        $realm.clients = @($clients) + @(@{
+            clientId='het-dashboard';protocol='openid-connect';enabled=$true;publicClient=$true
+            standardFlowEnabled=$true;directAccessGrantsEnabled=$false;webOrigins=@($gateway)
+            redirectUris=@("$gateway/dashboard/index.html");protocolMappers=$clients[0].protocolMappers
+            attributes=@{'pkce.code.challenge.method'='S256';'post.logout.redirect.uris'='+'}
+        })
+        $realm.users = @(@{id=$resident;username='resident';firstName='Asha';lastName='Rao'
+            email='asha@example.test';emailVerified=$true;enabled=$true
+            credentials=@(@{type='password';temporary=$false;value=$dashboardPassword})})
+    }
+    $realm | ConvertTo-Json -Depth 9 | Set-Content $realmFile
     $kc = docker create --rm --mount "type=bind,source=$realmFile,target=/opt/keycloak/data/import/check-realm.json,readonly" -p 127.0.0.1::8080 quay.io/keycloak/keycloak:24.0.1 start-dev --import-realm
     if ($LASTEXITCODE) { throw 'Cannot create Keycloak' }
     $containers += $kc
@@ -146,8 +164,6 @@ try {
         $env:USAGE_SERVICE_URL = "http://127.0.0.1:$usagePort"
         Start-Module 'usage-service' $usagePort @($jdbc)
     }
-    $g = Get-LocalPort
-    $gateway = "http://127.0.0.1:$g"
     Start-Module 'api-gateway' $g @("--user.service.url=$users","--device.service.url=$devices")
     Wait-Ready "$devices/actuator/health" 'device-service'
     Wait-Ready "$gateway/actuator/health" 'api-gateway'

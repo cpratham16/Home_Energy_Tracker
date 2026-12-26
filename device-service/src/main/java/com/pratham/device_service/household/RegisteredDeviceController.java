@@ -29,12 +29,14 @@ public class RegisteredDeviceController {
     record Device(long id, String deviceKey, String householdId, String roomId, String name,
                   String type, List<String> capabilities, String manufacturer, String model,
                   String firmwareVersion, BigDecimal ratedVoltageV, BigDecimal ratedCurrentA,
-                  BigDecimal ratedPowerW, boolean active, String status, Instant lastSeenAt) {}
-    record Status(boolean active, String status, Instant lastSeenAt) {}
+                  BigDecimal ratedPowerW, boolean active, String status, Instant lastSeenAt, Boolean brokerOnline) {}
+    record Status(boolean active, String status, Instant lastSeenAt, Boolean brokerOnline) {}
 
     private final JdbcClient db;
     private final HouseholdAccess access;
     private final long staleSeconds;
+    @Value("${mqtt.registry-client-id:}")
+    private String mqttClientId;
     private static final String SELECT = """
             SELECT d.*, (SELECT GROUP_CONCAT(c.capability ORDER BY c.capability)
                 FROM device_capability c WHERE c.device_id=d.id) AS capabilities
@@ -58,12 +60,13 @@ public class RegisteredDeviceController {
         var time = row.getTimestamp("last_seen_at");
         Instant seen = time == null ? null : time.toInstant();
         boolean active = row.getBoolean("active");
+        Boolean online = row.getObject("broker_online", Boolean.class);
         return new Device(row.getLong("id"), row.getString("device_key"), row.getString("household_id"),
                 row.getString("room_id"), row.getString("name"), row.getString("device_type"),
                 Arrays.asList(row.getString("capabilities").split(",")), row.getString("manufacturer"),
                 row.getString("model"), row.getString("firmware_version"), row.getBigDecimal("rated_voltage_v"),
                 row.getBigDecimal("rated_current_a"), row.getBigDecimal("rated_power_w"),
-                active, status(active, seen, Instant.now(), staleSeconds), seen);
+                active, status(active && !Boolean.FALSE.equals(online), seen, Instant.now(), staleSeconds), seen, online);
     }
 
     private Device lookup(long id) {
@@ -133,7 +136,9 @@ public class RegisteredDeviceController {
     public Target resolve(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID key) {
         Device device = db.sql(SELECT + " WHERE d.device_key=? AND d.active").param(key.toString())
                 .query(this::map).optional().orElseThrow(() -> new ResponseStatusException(NOT_FOUND));
-        var membership = access.check(jwt, device.householdId(), true);
+        // Only the configured Keycloak service client may resolve with read-only membership.
+        boolean subscriber = !mqttClientId.isBlank() && mqttClientId.equals(jwt.getClaimAsString("azp"));
+        var membership = access.check(jwt, device.householdId(), !subscriber);
         return new Target(device, membership.billingCycleDay());
     }
 
@@ -145,7 +150,7 @@ public class RegisteredDeviceController {
     @GetMapping("/devices/{id}/status")
     public Status availability(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
         Device d = authorize(jwt, id, false);
-        return new Status(d.active(), d.status(), d.lastSeenAt());
+        return new Status(d.active(), d.status(), d.lastSeenAt(), d.brokerOnline());
     }
 
     @PatchMapping("/devices/{id}")

@@ -1,12 +1,12 @@
 # Telemetry contract v1
 
-The [JSON Schema](telemetry-v1.schema.json) defines the REST request. The `#/$defs/mqttPayload` definition covers the MQTT body. REST is implemented in Ingestion. MQTT remains planned for Phase 2.
+The [JSON Schema](telemetry-v1.schema.json) defines the REST request. The `#/$defs/mqttPayload` definition covers the MQTT body. REST and [MQTT](MQTT.md) share one Ingestion pipeline.
 
 ## Identity and transport
 
 - REST uses `POST /api/v1/telemetry` with a user bearer token and a registered `deviceKey`. Resolve the household from the device and check the caller's membership and write role.
 - MQTT uses `homes/{householdKey}/devices/{deviceKey}/telemetry`. The broker grants each device access only to its own topics. Resolve and verify the registered device from the authorized topic. The body omits `deviceKey`.
-- The REST adapter assigns `receivedAt`, resolved household and source metadata on the server, then publishes to `energy.telemetry.v1` keyed by `deviceKey`.
+- The shared pipeline assigns `receivedAt`, resolved household and source metadata on the server, then publishes to `energy.telemetry.v1` keyed by `deviceKey`.
 - Return REST acceptance only after Kafka acknowledges publication. Publication does not imply the reading is already queryable.
 
 ## Measurement rules

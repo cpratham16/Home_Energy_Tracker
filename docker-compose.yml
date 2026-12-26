@@ -1,4 +1,13 @@
 services:
+  mosquitto:
+    image: eclipse-mosquitto:2.0.22
+    profiles: ["mqtt"]
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./.mqtt/broker:/mosquitto/auth:ro
+
   mysql:
     image: mysql:8.3.0
     container_name: mysql

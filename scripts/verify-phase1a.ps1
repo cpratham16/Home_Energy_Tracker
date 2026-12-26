@@ -1,6 +1,8 @@
 #requires -Version 7.2
 # Run in a fresh pwsh process after packaging the modules.
-param([switch]$Energy)
+param([switch]$Energy, [switch]$Mqtt)
+if ($Mqtt) { $Energy = $true }
+$env:MQTT_ENABLED = 'false'
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $work = Join-Path ([IO.Path]::GetTempPath()) ('het-check-' + [guid]::NewGuid().ToString('N'))
@@ -59,9 +61,9 @@ try {
         $env:SPRING_KAFKA_BOOTSTRAPSERVERS = "127.0.0.1:$kafkaPort"
         $broker = docker run --rm -d -p "127.0.0.1:${kafkaPort}:9092" `
             -e KAFKA_NODE_ID=1 -e KAFKA_PROCESS_ROLES=broker,controller `
-            -e KAFKA_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093 `
-            -e "KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://127.0.0.1:$kafkaPort" `
-            -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9093 `
+            -e KAFKA_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093,INTERNAL://127.0.0.1:9095 `
+            -e "KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://127.0.0.1:$kafkaPort,INTERNAL://127.0.0.1:9095" `
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9093 `
             -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 -e KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0 `
             -e "KAFKA_HEAP_OPTS=-Xmx256m -Xms128m" apache/kafka:3.9.1
         if ($LASTEXITCODE) { throw 'Cannot start Kafka' }
@@ -88,7 +90,7 @@ try {
         $env:SPRING_KAFKA_LISTENER_AUTOSTARTUP='false'
     }
     $realmFile = Join-Path $work 'check-realm.json'
-    $clients = foreach ($name in 'owner','admin','viewer','member','other','wrongAudience') {
+    $clients = foreach ($name in 'owner','admin','viewer','member','other','wrongAudience','mqtt-ingestion') {
         $audience = if ($name -eq 'wrongAudience') { 'another-api' } else { 'het-api' }
         @{clientId=$name; protocol='openid-connect'; enabled=$true; serviceAccountsEnabled=$true
           standardFlowEnabled=$false; publicClient=$false; secret=[guid]::NewGuid().ToString('N')
@@ -128,6 +130,7 @@ try {
     Wait-Ready "$users/actuator/health" 'user-service'
     $d = Get-LocalPort
     $devices = "http://127.0.0.1:$d"
+    if ($Mqtt) { $env:MQTT_REGISTRY_CLIENT_ID = 'mqtt-ingestion' }
     Start-Module 'device-service' $d @($jdbc,"--household.service.url=$users")
     if ($Energy) {
         Wait-Ready "$env:INFLUX_URL/health"
@@ -135,7 +138,7 @@ try {
         $env:REGISTRY_SERVICE_URL = $devices
         $i = Get-LocalPort
         $env:INGESTION_SERVICE_URL = "http://127.0.0.1:$i"
-        Start-Module 'ingestion-service' $i @()
+        if (!$Mqtt) { Start-Module 'ingestion-service' $i @() }
         $a = Get-LocalPort
         $env:ALERT_SERVICE_URL = "http://127.0.0.1:$a"
         Start-Module 'alert-service' $a @($jdbc)
@@ -150,7 +153,7 @@ try {
     Wait-Ready "$gateway/actuator/health" 'api-gateway'
 
     if ($Energy) {
-        Wait-Ready "$env:INGESTION_SERVICE_URL/actuator/health" 'ingestion-service'
+        if (!$Mqtt) { Wait-Ready "$env:INGESTION_SERVICE_URL/actuator/health" 'ingestion-service' }
         Wait-Ready "$env:USAGE_SERVICE_URL/actuator/health" 'usage-service'
         Wait-Ready "$env:ALERT_SERVICE_URL/actuator/health" 'alert-service'
     }
@@ -219,7 +222,9 @@ try {
     Test-Endpoint viewer GET $h 404
     $null = Test-Endpoint owner POST "$h/members" 201 @{subjectId=$subjects.viewer;role='MEMBER'}
     $null = Test-Endpoint viewer GET $item 200
+    if ($Mqtt) { . "$PSScriptRoot/mqtt-setup.ps1" }
     if ($Energy) { . "$PSScriptRoot/energy-checks.ps1" }
+    if ($Mqtt) { . "$PSScriptRoot/mqtt-checks.ps1" }
     Test-Endpoint admin DELETE $item 204
     if ((Test-Endpoint owner GET "$item/status" 200).status -ne 'OFFLINE') { throw 'Deactivation failed' }
     if (@(Test-Endpoint owner GET "$h/devices" 200).Count -ne 0) { throw 'Inactive device shown' }
@@ -233,6 +238,7 @@ try {
     foreach ($container in $containers) {
         if ($container -match '^[a-f0-9]{64}$') { docker rm -fv $container | Out-Null }
     }
+    if (Test-Path -LiteralPath "$work/.mqtt/clients.json") { Remove-Item -LiteralPath "$work/.mqtt/clients.json" }
     if ($realmFile -and (Test-Path -LiteralPath $realmFile)) { Remove-Item -LiteralPath $realmFile }
     Write-Host "Test logs in $work"
 }

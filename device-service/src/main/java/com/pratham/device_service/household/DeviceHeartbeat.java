@@ -15,6 +15,17 @@ class DeviceHeartbeat {
 
     DeviceHeartbeat(JdbcClient db) { this.db = db; }
 
+    @KafkaListener(topics = "energy.availability.v1", groupId = "device-availability-v1")
+    public void availability(String payload) {
+        var event = json.readTree(payload);
+        db.sql("""
+                UPDATE registered_device SET broker_online=?
+                WHERE device_key=? AND household_id=? AND active
+                """).params(event.get("online").asBoolean(),
+                UUID.fromString(event.get("deviceKey").asString()).toString(),
+                UUID.fromString(event.get("householdId").asString()).toString()).update();
+    }
+
     @KafkaListener(topics = "energy.observations.v1", groupId = "device-freshness-v1")
     public void update(String payload) {
         var event = json.readTree(payload);

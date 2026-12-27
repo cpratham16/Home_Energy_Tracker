@@ -16,7 +16,7 @@ services:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: home_energy_tracker
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     volumes:
       - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql
       - db-data:/var/lib/mysql
@@ -24,10 +24,10 @@ services:
 
   kafka:
     container_name: kafka
-    image: apache/kafka:latest
+    image: apache/kafka:3.9.1
     ports:
-      - "9092:9092"  # Internal listener (Docker network)
-      - "9094:9094"  # External listener (host machine)
+      - "127.0.0.1:9092:9092"  # Internal listener (Docker network)
+      - "127.0.0.1:9094:9094"  # External listener (host machine)
 
     environment:
       ############################################
@@ -98,7 +98,7 @@ services:
     container_name: kafka-ui
     image: ghcr.io/kafbat/kafka-ui:latest
     ports:
-      - "8070:8080"
+      - "127.0.0.1:8070:8080"
     depends_on:
       - kafka
     environment:
@@ -133,11 +133,16 @@ services:
     image: axllent/mailpit:latest
     container_name: mailpit
     ports:
-      - "8025:8025"
-      - "1025:1025"
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
 
   keycloak-db:
     container_name: keycloak-mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
     image: mysql:8.3.0
     volumes:
       - ./volume-data/mysql_keycloak_data:/var/lib/mysql
@@ -152,25 +157,25 @@ services:
     image: quay.io/keycloak/keycloak:24.0.1
     command: [ "start-dev", "--import-realm" ]
     environment:
-      DB_VENDOR: MYSQL
-      DB_ADDR: mysql
-      DB_DATABASE: keycloak
-      DB_USER: keycloak
-      DB_PASSWORD: ${KC_DB_PASSWORD}
+      KC_DB: mysql
+      KC_DB_URL: "jdbc:mysql://keycloak-db:3306/keycloak?allowPublicKeyRetrieval=true&useSSL=false"
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_MYSQL_PASSWORD}
       KEYCLOAK_ADMIN: admin
       KEYCLOAK_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
     ports:
-      - "8091:8080"
+      - "127.0.0.1:8091:8080"
     volumes:
       - ./docker/keycloak/realms/:/opt/keycloak/data/import/
     depends_on:
-      - keycloak-db
+      keycloak-db:
+        condition: service_healthy
 
   prometheus:
     image: prom/prometheus:v3.1.0
     container_name: prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     command:
@@ -185,7 +190,7 @@ services:
     image: grafana/grafana:11.4.0
     container_name: grafana
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}

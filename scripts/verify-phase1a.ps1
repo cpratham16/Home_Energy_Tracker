@@ -1,6 +1,7 @@
 #requires -Version 7.2
 # Run in a fresh pwsh process after packaging the modules.
-param([switch]$Energy, [switch]$Mqtt, [switch]$Dashboard)
+param([switch]$Energy, [switch]$Mqtt, [switch]$Dashboard, [switch]$Release)
+if ($Release) { $Dashboard = $true }
 if ($Dashboard) { $Mqtt = $true }
 if ($Mqtt) { $Energy = $true }
 $env:MQTT_ENABLED = 'false'
@@ -53,7 +54,11 @@ function Test-Endpoint($client, $method, $path, $expected, $payload=$null, $base
 
 try {
     $env:MYSQL_ROOT_PASSWORD = [guid]::NewGuid().ToString('N')
-    $db = docker run --rm -d -e MYSQL_ROOT_PASSWORD -e MYSQL_DATABASE=home_energy_tracker -p 127.0.0.1::3306 mysql:8.4
+    $identityOptions = @()
+    $identityImage = 'quay.io/keycloak/keycloak:24.0.1'
+    $appDatabaseImage = 'mysql:8.4'
+    if ($Release) { . "$PSScriptRoot/release-identity.ps1" }
+    $db = docker run --rm -d -e MYSQL_ROOT_PASSWORD -e MYSQL_DATABASE=home_energy_tracker -p 127.0.0.1::3306 $appDatabaseImage
     if ($LASTEXITCODE) { throw 'Cannot start MySQL' }
     $containers += $db
     $dbPort = (docker port $db 3306/tcp).Split(':')[-1]
@@ -116,7 +121,14 @@ try {
             credentials=@(@{type='password';temporary=$false;value=$dashboardPassword})})
     }
     $realm | ConvertTo-Json -Depth 9 | Set-Content $realmFile
-    $kc = docker create --rm --mount "type=bind,source=$realmFile,target=/opt/keycloak/data/import/check-realm.json,readonly" -p 127.0.0.1::8080 quay.io/keycloak/keycloak:24.0.1 start-dev --import-realm
+    if ($Release) {
+        for ($attempt=0; $attempt -lt 45; $attempt++) {
+            if ((docker inspect --format '{{.State.Health.Status}}' $identityDb) -eq 'healthy') { break }
+            Start-Sleep -Seconds 3
+        }
+        if ($attempt -eq 45) { throw 'Keycloak MySQL readiness failed' }
+    }
+    $kc = docker create --rm @identityOptions --mount "type=bind,source=$realmFile,target=/opt/keycloak/data/import/check-realm.json,readonly" -p 127.0.0.1::8080 $identityImage start-dev --import-realm
     if ($LASTEXITCODE) { throw 'Cannot create Keycloak' }
     $containers += $kc
     docker start $kc | Out-Null
@@ -125,6 +137,14 @@ try {
     $issuer = "http://127.0.0.1:$kcPort/realms/het-check"
     $oidc = "$issuer/protocol/openid-connect"
     Wait-Ready "$issuer/.well-known/openid-configuration"
+    if ($Release) {
+        $env:MYSQL_PWD = $env:KC_DB_PASSWORD
+        $count = docker exec -e MYSQL_PWD $identityDb mysql -N -u keycloak keycloak -e "SELECT COUNT(*) FROM REALM WHERE NAME='het-check'"
+        $env:MYSQL_PWD = $null
+        $env:KC_DB_PASSWORD = $null
+        if ($LASTEXITCODE -or $count -ne '1') { throw 'Temporary realm missing in Keycloak MySQL' }
+        Write-Host 'Verified Keycloak realm persisted in its dedicated MySQL database.'
+    }
     $tokens = @{}
     $subjects = @{}
     foreach ($client in $clients) {
@@ -241,6 +261,7 @@ try {
     if ($Mqtt) { . "$PSScriptRoot/mqtt-setup.ps1" }
     if ($Energy) { . "$PSScriptRoot/energy-checks.ps1" }
     if ($Mqtt) { . "$PSScriptRoot/mqtt-checks.ps1" }
+    if ($Release) { . "$PSScriptRoot/release-checks.ps1" }
     Test-Endpoint admin DELETE $item 204
     if ((Test-Endpoint owner GET "$item/status" 200).status -ne 'OFFLINE') { throw 'Deactivation failed' }
     if (@(Test-Endpoint owner GET "$h/devices" 200).Count -ne 0) { throw 'Inactive device shown' }
@@ -251,9 +272,11 @@ try {
     foreach ($process in $children.Values) {
         if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
     }
+    [array]::Reverse($containers)
     foreach ($container in $containers) {
         if ($container -match '^[a-f0-9]{64}$') { docker rm -fv $container | Out-Null }
     }
+    if ($Release -and $identityNetwork -match '^[0-9a-f]{64}$') { docker network rm $identityNetwork | Out-Null }
     if (Test-Path -LiteralPath "$work/.mqtt/clients.json") { Remove-Item -LiteralPath "$work/.mqtt/clients.json" }
     if ($realmFile -and (Test-Path -LiteralPath $realmFile)) { Remove-Item -LiteralPath $realmFile }
     Write-Host "Test logs in $work"
